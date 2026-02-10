@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Large Type</title>
+    <style>
+        :root {
+            --bg-color: #1e1e1e;
+            --text-color: #ffffff;
+            --font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body, html {
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: var(--font-stack);
+        }
+
+        #container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            width: 100vw;
+            padding: 40px;
+        }
+
+        .toolbar {
+            position: fixed;
+            left: 50%;
+            bottom: 16px;
+            transform: translateX(-50%);
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 12px;
+            letter-spacing: 0.02em;
+            backdrop-filter: blur(6px);
+            font-family: --system;
+        }
+
+        .font-label {
+            opacity: 0.8;
+        }
+
+        .font-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .font-group input {
+            position: absolute;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .font-option {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: inherit;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .font-group input:checked + .font-option {
+            border-color: rgba(255, 255, 255, 0.45);
+            color: rgba(255, 255, 255, 0.95);
+        }
+
+        /*
+         * 使用 contenteditable div 而不是 textarea
+         * 以便更好地处理多行文本的自动尺寸计算
+         */
+        #display {
+            /* 允许宽度根据内容调整，而不是强制 100% */
+            max-width: 100%;
+            text-align: center;
+            outline: none;
+            border: none;
+            background: transparent;
+            color: inherit;
+            font-weight: 700;
+            line-height: 1.1; /* 更紧凑的行高 */
+            word-wrap: break-word;
+            white-space: pre-wrap;
+
+            /* 初始字体大小，JS 会动态调整 */
+            font-size: 20vw;
+        }
+
+        /* 隐藏滚动条但允许滚动（如果内容实在太多） */
+        ::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* 简单的占位符效果 */
+        #display:empty:before {
+            content: "LargeType";
+            color: rgba(255, 255, 255, 0.2);
+        }
+    </style>
+</head>
+<body>
+
+<div class="toolbar" role="group" aria-label="Font">
+    <span class="font-label">Font</span>
+    <div class="font-group">
+        <input type="radio" id="fontSystem" name="font" value="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif" checked>
+        <label class="font-option" for="fontSystem">System</label>
+
+        <input type="radio" id="fontSans" name="font" value="&quot;PingFang SC&quot;, &quot;Hiragino Sans GB&quot;, &quot;Noto Sans CJK SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif">
+        <label class="font-option" for="fontSans">Sans</label>
+
+        <input type="radio" id="fontSerif" name="font" value="&quot;Georgia&quot;, &quot;Times New Roman&quot;, serif">
+        <label class="font-option" for="fontSerif">Serif</label>
+
+        <input type="radio" id="fontMono" name="font" value="&quot;SFMono-Regular&quot;, Menlo, Monaco, Consolas, &quot;Liberation Mono&quot;, &quot;Courier New&quot;, monospace">
+        <label class="font-option" for="fontMono">Mono</label>
+    </div>
+</div>
+
+<div id="container">
+    <div id="display" contenteditable="true" spellcheck="false"></div>
+</div>
+
+<script>
+    const display = document.getElementById('display');
+    const container = document.getElementById('container');
+    const fontOptions = document.querySelectorAll('input[name="font"]');
+
+    // 配置
+    const MAX_FONT_SIZE = 300; // 最大像素值 (增大)
+    const MIN_FONT_SIZE = 20;   // 最小像素值
+    const PADDING_FACTOR = 0.95; // 屏幕留白比例 (增大利用率)
+    const STORAGE_KEY = 'large-type:text';
+    const STORAGE_TTL_MS = 24 * 60 * 60 * 1000;
+
+    function saveText(text) {
+        if (!text || !text.trim()) {
+            localStorage.removeItem(STORAGE_KEY);
+            return;
+        }
+        const payload = {
+            value: text,
+            expiresAt: Date.now() + STORAGE_TTL_MS,
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    }
+
+    function loadText() {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return '';
+        try {
+            const payload = JSON.parse(raw);
+            if (!payload || !payload.expiresAt || payload.expiresAt < Date.now()) {
+                localStorage.removeItem(STORAGE_KEY);
+                return '';
+            }
+            return payload.value || '';
+        } catch (e) {
+            localStorage.removeItem(STORAGE_KEY);
+            return '';
+        }
+    }
+
+    function adjustFontSize() {
+        const text = display.innerText;
+
+        // 如果为空，恢复为初始状态以便显示 placeholder
+        if (!text.trim()) {
+            display.textContent = '';
+            display.style.fontSize = MAX_FONT_SIZE + 'px';
+            return;
+        }
+
+        // 使用二分法查找最佳字体大小
+        let min = MIN_FONT_SIZE;
+        let max = MAX_FONT_SIZE;
+        let optimal = MIN_FONT_SIZE;
+
+
+
+        while (min <= max) {
+            const mid = Math.floor((min + max) / 2);
+            display.style.fontSize = mid + 'px';
+
+            const scrollWidth = display.scrollWidth;
+            const scrollHeight = display.scrollHeight;
+            const clientWidth = container.clientWidth * PADDING_FACTOR;
+            const clientHeight = container.clientHeight * PADDING_FACTOR;
+
+            if (scrollWidth <= clientWidth && scrollHeight <= clientHeight) {
+                optimal = mid;
+                min = mid + 1;
+            } else {
+                max = mid - 1;
+            }
+        }
+
+        display.style.fontSize = optimal + 'px';
+    }
+
+    // 事件监听
+    display.addEventListener('input', () => {
+        saveText(display.innerText);
+        adjustFontSize();
+    });
+    window.addEventListener('resize', adjustFontSize);
+    fontOptions.forEach((option) => {
+        option.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                document.documentElement.style.setProperty('--font-stack', e.target.value);
+                adjustFontSize();
+            }
+        });
+    });
+
+    // 点击空白处聚焦
+    container.addEventListener('click', function(e) {
+        if (e.target !== display) {
+            display.focus();
+            // 将光标移到最后
+            const range = document.createRange();
+            const sel = window.getSelection();
+            range.selectNodeContents(display);
+            range.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+    });
+
+    const savedText = loadText();
+    if (savedText) {
+        display.textContent = savedText;
+    }
+
+    // 初始化聚焦
+    display.focus();
+    adjustFontSize();
+
+    // 粘贴纯文本处理 (防止粘贴 HTML 样式)
+    display.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData('text');
+        document.execCommand('insertText', false, text);
+    });
+</script>
+
+</body>
+</html>
